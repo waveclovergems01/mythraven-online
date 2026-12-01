@@ -8,7 +8,7 @@ import { createTreePlacements, isTreeCellClear } from '../shared/terrain-props.m
 import { TerrainMovement, TURN_SPEED, WALK_SPEED, speedMultiplier, PLAYER_RADIUS, angleDifference } from '../shared/terrain-movement.mjs';
 import { createFortifications, fortificationSurface, isFortificationClear } from '../shared/terrain-fortifications.mjs';
 import {createCityLayout,isBuildingClear,isCityPlantingClear} from '../shared/city-layout.mjs';
-import {buildWestMarch, FIELD_CROSSINGS, FIELD_LIMIT, FIELD_PORTAL} from '../shared/west-march.mjs';
+import {buildWestMarch, cityArrival, FIELD_CROSSINGS, FIELD_LIMIT, FIELD_PORTAL, mapPortal, PORTAL_TREE_CLEARANCE} from '../shared/west-march.mjs';
 const image = await sharp(fileURLToPath(new URL('../public/assets/maps/mythraven-land.png', import.meta.url)))
   .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const terrainData = buildTerrainData({ data: image.data, width: image.info.width, height: image.info.height });
@@ -29,6 +29,22 @@ test('West March connects its eastern landing across each bridge and excludes th
     assert.equal(nav.canStand({x:sign*(FIELD_LIMIT+1),z:t}),false);
     assert.equal(nav.canStand({x:t,z:sign*(FIELD_LIMIT+1)}),false);
   }
+});
+
+test('West March thins the interior grove while preserving the perimeter belt',()=>{
+  const trees=createTreePlacements(buildWestMarch());
+  const perimeter=trees.filter(tree=>Math.max(Math.abs(tree.x),Math.abs(tree.z))>=FIELD_LIMIT-32);
+  assert.equal(perimeter.length,412);
+  assert.equal(trees.length-perimeter.length,124);
+});
+
+test('the city warp sits on a clear bank beside the bridge landing',()=>{
+  const bridge=createFortifications(terrainData).bridges.find(b=>b.id==='west');
+  const landing={x:bridge.outward.x*(bridge.end+2),z:bridge.outward.z*(bridge.end+2)};
+  const portal=mapPortal(terrainData), arrival=cityArrival(terrainData), nav=new TerrainMovement(terrainData);
+  assert.ok(Math.hypot(portal.x-landing.x,portal.z-landing.z)>20);
+  assert.ok(nav.canStand(arrival) && nav.clearLine(landing,portal));
+  assert.ok(createTreePlacements(terrainData).every(tree=>Math.hypot(tree.x-portal.x,tree.z-portal.z)>=PORTAL_TREE_CLEARANCE));
 });
 
 test('raised inland foundation stays level and only castle pads and stone approaches alter dry banks', () => {
@@ -64,8 +80,8 @@ test('owner groves repeat deterministically, keep dry roots and block trunks wit
   const trees = createTreePlacements(terrainData);
   const rebuilt = buildTerrainData({ data: image.data, width: image.info.width, height: image.info.height });
   assert.deepEqual(createTreePlacements(rebuilt), trees);
-  assert.equal(trees.length, 650); assert.equal(new Set(trees.map(t => t.model)).size, 3);
-  assert.equal(trees.filter(t => t.region === 'outer-bank').length, 450);
+  assert.equal(trees.length, 649); assert.equal(new Set(trees.map(t => t.model)).size, 3);
+  assert.equal(trees.filter(t => t.region === 'outer-bank').length, 449);
   assert.ok(new Set(trees.map(t => t.yaw.toFixed(3))).size > 250);
   for (const tree of trees) {
     assert.equal(isTreeCellClear(terrainData, tree.x, tree.z, 0, .65), false);

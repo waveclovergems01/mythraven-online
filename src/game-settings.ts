@@ -37,6 +37,7 @@ export function mountGameSettings(root: HTMLElement, thai: boolean) {
       <div class="settings-categories" role="group" aria-label="${thai ? 'หมวดตั้งค่า' : 'Settings categories'}">
         <button type="button" aria-controls="settings-controls" aria-pressed="true">${thai ? 'ทั่วไป' : 'General'}</button>
         <button type="button" aria-controls="settings-audio" aria-pressed="false">${thai ? 'เสียง' : 'Audio'}</button>
+        <button type="button" aria-controls="settings-weather" aria-pressed="false">${thai ? 'สภาพอากาศ' : 'Weather'}</button>
       </div>
       <div id="settings-controls" class="settings-controls">
         <label class="settings-range">
@@ -66,9 +67,36 @@ export function mountGameSettings(root: HTMLElement, thai: boolean) {
           ${volumeRow('others', thai ? 'เอฟเฟกต์ของคนอื่นและเสียงรอบตัว' : 'Other players and world effects')}
         </div>
       </div>
+      <div id="settings-weather" class="settings-controls" hidden>
+        <label class="settings-weather-mode" for="weather-mode">${thai ? 'ทดลองสภาพอากาศ' : 'Weather preview'}</label>
+        <select id="weather-mode">
+          <option value="auto">${thai ? 'เมฆเปลี่ยนตามเวลา' : 'Changing clouds'}</option>
+          <option value="clear">${thai ? 'ฟ้าโปร่ง' : 'Clear sky'}</option>
+          <option value="cloudy">${thai ? 'เมฆมาก' : 'Cloudy'}</option>
+          <option value="summer">${thai ? 'ฤดูร้อน · แดดจัด' : 'Summer · Scorching sun'}</option>
+          <option value="rain">${thai ? 'ฝนเฉพาะพื้นที่' : 'Local rain'}</option>
+          <option value="snow">${thai ? 'หิมะทั่วแมพ' : 'Map-wide snow'}</option>
+        </select>
+        <p id="weather-rain-area" hidden>${thai ? 'ฝนตกในพื้นที่ 100 × 100 เมตร โดยมีจุดที่เลือกโหมดนี้เป็นศูนย์กลาง' : 'Rain covers a 100 × 100 metre area centered where you select this mode.'}</p>
+        <button class="settings-reset" id="weather-rain-here" type="button" hidden>${thai ? 'ย้ายฝนมาที่ตัวละคร' : 'Move rain to your location'}</button>
+      </div>
       <footer class="settings-footer"></footer>
     </dialog>`;
   root.append(shell);
+  const weatherMode=shell.querySelector<HTMLSelectElement>('#weather-mode')!;
+  const rainControls=shell.querySelectorAll<HTMLElement>('#weather-rain-area, #weather-rain-here');
+  try { weatherMode.value=localStorage.getItem('mythraven.weather') ?? 'auto'; }
+  catch { /* Keep the default in this session. */ }
+  if(!weatherMode.value)weatherMode.value='auto';
+  function updateWeatherControls(){
+    for(const control of rainControls)control.hidden=weatherMode.value!=='rain';
+  }
+  weatherMode.onchange=()=>{
+    updateWeatherControls();
+    try { localStorage.setItem('mythraven.weather',weatherMode.value); }
+    catch { /* Keep the live choice. */ }
+  };
+  updateWeatherControls();
   const footVitals = shell.querySelector<HTMLInputElement>('#show-foot-vitals')!;
   try { footVitals.checked = localStorage.getItem(footVitalsKey) !== 'false'; }
   catch { /* Keep the default when storage is unavailable. */ }

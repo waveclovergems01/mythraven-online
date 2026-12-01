@@ -8,8 +8,7 @@ export function createOrbitCamera(data: TerrainData) {
   const distance = Math.hypot(45, 55);
   const camera = new THREE.PerspectiveCamera(28.4, 1, .15, 1800);
   const target = new THREE.Vector3(), offset = new THREE.Vector3();
-  const ray = new THREE.Raycaster(), point = new THREE.Vector3();
-  let slide = 0, orbitDistance = distance, groundY = 0;
+  let slide = 0, orbitDistance = distance;
   let yaw = 0, pitch = Math.atan2(45, 55);
   const reset = () => { yaw = 0; pitch = Math.atan2(45, 55); };
   const floor = (x: number, z: number) => Math.abs(x) <= TERRAIN.size / 2 && Math.abs(z) <= TERRAIN.size / 2
@@ -29,7 +28,6 @@ export function createOrbitCamera(data: TerrainData) {
       camera.updateProjectionMatrix();
     },
     update(focus: THREE.Vector3) {
-      groundY = focus.y;
       // Below the level view, vertical drag becomes a reversible dolly toward
       // the player. Keep the aim on their upper body instead of looking away.
       slide = THREE.MathUtils.smoothstep(-pitch, 0, THREE.MathUtils.degToRad(65));
@@ -54,14 +52,6 @@ export function createOrbitCamera(data: TerrainData) {
       camera.position.y = cameraY;
       camera.lookAt(target);
       camera.updateMatrixWorld();
-    },
-    footprint() {
-      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
-        ray.setFromCamera(new THREE.Vector2(x, y), camera);
-        const travel = ray.ray.direction.y < -.001 ? (groundY - ray.ray.origin.y) / ray.ray.direction.y : 600;
-        ray.ray.at(THREE.MathUtils.clamp(travel, 0, 600), point);
-        return { x: point.x, z: point.z };
-      });
     },
     inspect: () => ({ yaw: THREE.MathUtils.radToDeg(yaw), pitch: THREE.MathUtils.radToDeg(pitch),
       slide, distance: orbitDistance, target: target.toArray(),

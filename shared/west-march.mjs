@@ -2,9 +2,13 @@ import { TERRAIN, groundVariation, smoothstep } from './terrain-data.mjs';
 import { createFortifications } from './terrain-fortifications.mjs';
 
 export const FIELD_LIMIT = 216;
+export const WARP_GATE_SCALE = 13.8;
+export const PORTAL_TREE_CLEARANCE = 22;
+const PORTAL_ARRIVAL_DISTANCE = 16;
 export const FIELD_PORTAL = { x: 211, z: 28 };
-export const FIELD_ARRIVAL = { x: 202, z: 28 };
-export const PORTAL_RADIUS = 3;
+export const FIELD_ARRIVAL = { x: FIELD_PORTAL.x - PORTAL_ARRIVAL_DISTANCE, z: FIELD_PORTAL.z };
+// The approach crosses the raised platform before reaching the active centre.
+export const PORTAL_RADIUS = 1.25;
 export const trailZ = x => 28 + 8 * Math.sin(Math.max(0, 140-x) / 34);
 // Coordinates traced from the marked minimap, north up. Tributaries share
 // vertices with the main channel so their beds meet without dry seams.
@@ -27,12 +31,19 @@ export function mapPortal(data) {
   if (data.area === 'west-march') return FIELD_PORTAL;
   const west = createFortifications(data).bridges.find(bridge => bridge.id === 'west');
   const distance = Math.min(west.to - 3, 244 / Math.abs(west.outward.x));
-  return { x: west.outward.x * distance, z: west.outward.z * distance };
+  // The map edge is close behind the bridge. Use the dry side of the landing
+  // to clear the large shrine's stairs and keep its center on walkable ground.
+  const offset = 21.5;
+  return { x: west.outward.x * distance + west.tangent.x * offset,
+    z: west.outward.z * distance + west.tangent.z * offset };
 }
 
 export function cityArrival(data) {
-  const p = mapPortal(data), length = Math.hypot(p.x, p.z);
-  return { x: p.x * (1 - 9 / length), z: p.z * (1 - 9 / length) };
+  const west = createFortifications(data).bridges.find(bridge => bridge.id === 'west');
+  const p = mapPortal(data), landing = west.end + 2;
+  const dx = west.outward.x * landing - p.x, dz = west.outward.z * landing - p.z;
+  const fraction = PORTAL_ARRIVAL_DISTANCE / Math.hypot(dx, dz);
+  return { x: p.x + dx * fraction, z: p.z + dz * fraction };
 }
 
 export function buildWestMarch() {

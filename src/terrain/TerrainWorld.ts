@@ -6,8 +6,9 @@ import {createRouteLights} from './route-lights';
 import {attackInterval,swingDuration,weaponRange} from '../../shared/battle-stats.mjs';
 import {createCombatImpact} from './combat-impact';
 import {createLevelUpAura} from './level-up-aura';
+import {loadWarpGate} from './warp-gate';
 import {ELRA_ID,loadElra} from './elra';
-import {buildWestMarch, mapPortal, PORTAL_RADIUS, type Area} from '../../shared/west-march.mjs';
+import {buildWestMarch, cityArrival, mapPortal, PORTAL_RADIUS, type Area} from '../../shared/west-march.mjs';
 import {loadFrontierWildlife} from './frontier-wildlife';
 import {createGroundPicker} from './ground-picker';
 import monsters from '../../shared/monster-master.json';
@@ -36,6 +37,7 @@ import { loadCityFortifications } from './city-fortifications';
 import {loadCityBuildings} from './city-buildings';
 import { createOrbitCamera } from './orbit-camera';
 import { createDaylight } from './daylight';
+import {createWeather} from './weather';
 import { MAX_SPEED_LEVEL, DEFAULT_SPEED_LEVEL, speedMultiplier, turnTowards } from '../../shared/terrain-movement.mjs';
 import './terrain.css';
 import type {LoadStep} from '../scene-loading';
@@ -82,15 +84,19 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   } catch (error) { characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); throw error; }
   if (!host.isConnected) { characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); return { destroy() {} }; }
   const navigation = new TerrainMovement(data);
+  let warpGate:Awaited<ReturnType<typeof loadWarpGate>>;
   let elra: Awaited<ReturnType<typeof loadElra>> | undefined;
   let wildlife: Awaited<ReturnType<typeof loadFrontierWildlife>> | undefined;
   try {
     if (field) wildlife = await loadFrontierWildlife(data,navigation);
     else elra = await loadElra();
+    const approach=field?undefined:cityArrival(data);
+    const yaw=approach?Math.atan2(approach.x-portal.x,approach.z-portal.z):-Math.PI/2;
+    warpGate=await loadWarpGate(new THREE.Vector3(portal.x,terrainHeight(data,portal.x,portal.z),portal.z),yaw);
   }
-  catch (error) { characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); throw error; }
+  catch (error) { wildlife?.dispose(); elra?.dispose(); characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); throw error; }
   onLoad('inhabitants');
-  if (!host.isConnected) { wildlife?.dispose(); elra?.dispose(); characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); return {destroy(){}}; }
+  if (!host.isConnected) { warpGate.dispose(); wildlife?.dispose(); elra?.dispose(); characters.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); tiles.dispose(); return {destroy(){}}; }
   const prediction = new TerrainPrediction(data);
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil:field, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -102,6 +108,8 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   if (field) canvas.setAttribute('aria-label',thai?'ทุ่งชายแดนตะวันตก คลิกซ้ายบนพื้นเพื่อเดิน':'West March. Left-click the ground to walk.');
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#c3d2cd');
   const daylight = createDaylight(scene);
+  const weather=createWeather(data);
+  scene.add(weather.group);
   const sun = daylight.sun;
   sun.shadow.mapSize.setScalar(Math.min(4096,renderer.capabilities.maxTextureSize));
   scene.add(groves.group);
@@ -114,14 +122,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   scene.add(elra.group);
   }
   if (wildlife) scene.add(wildlife.group);
-  const warp = new THREE.Group();
-  warp.position.set(portal.x,terrainHeight(data,portal.x,portal.z)+.15,portal.z);
-  for (const radius of [PORTAL_RADIUS,PORTAL_RADIUS*.72]) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius,.09,8,64),
-      new THREE.MeshBasicMaterial({color:0x95ffe7,transparent:true,opacity:.9,depthWrite:false}));
-    ring.rotation.x=Math.PI/2; warp.add(ring);
-  }
-  scene.add(warp);
+  scene.add(warpGate.group);
   const warpLabel=document.createElement('span');
   warpLabel.className='world-player-name'; warpLabel.hidden=true; host.append(warpLabel);
   warpLabel.textContent=field?(thai?'กลับเมืองหลัก':'To the city'):(thai?'ไปทุ่งชายแดนตะวันตก':'To West March');
@@ -140,8 +141,12 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   const surroundings=createWorldSurroundings(data,tiles,(ground as THREE.Mesh).geometry);scene.add(surroundings);
   const water = createWater(data); scene.add(water.mesh);
   const bankGrass = createBankGrass(data); scene.add(bankGrass.group);
-  const viewDistance=createViewDistance(scene,buildings.installLanternSpill);
-  for(const root of [terrain,surroundings,groves.group,fortifications.group,buildings.group,bankGrass.group,water.mesh])viewDistance.addStatic(root);
+  const weatherSurfaces=[terrain,surroundings,groves.group,fortifications.group,buildings.group];
+  const precipitationSurfaces=[...weatherSurfaces,water.mesh,warpGate.model];
+  const viewDistance=createViewDistance(scene,buildings.installLanternSpill,weather.installSurface);
+  for(const root of weatherSurfaces)viewDistance.addStatic(root,true);
+  for(const root of [bankGrass.group,water.mesh])viewDistance.addStatic(root);
+  viewDistance.materials(warpGate.model);
   if(elra)viewDistance.materials(elra.group);
   const marker = new THREE.Mesh(new THREE.RingGeometry(.42, .56, 32),
     new THREE.MeshBasicMaterial({ color: '#f1d480', transparent: true, opacity: .9, depthWrite: false, side: THREE.DoubleSide }));
@@ -184,7 +189,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     for (const view of views.values()) { view.highlight.dispose(); view.avatar.dispose(); view.label.remove(); }
     views.clear(); markedPoint = undefined; marker.visible = false;
     hoveredPlayer = selectedPlayer = undefined; approach = undefined; hoverPoint = undefined; delete canvas.dataset.playerHover;
-    minimap.update(new Map(), undefined, []);
+    minimap.update(new Map(), undefined);
   };
 
   let disposed = false, lost = false, frame = 0, hintUntil = 0;
@@ -207,15 +212,18 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   const speedHeading = document.createElement('span'); speedHeading.className = 'terrain-speed-heading';
   speedHeading.append(speedText, speedValue); speedControl.append(speedHeading, speedSlider);
   const settingsControls = host.parentElement!.querySelector('#settings-controls')!;
+  const weatherMode=host.parentElement!.querySelector<HTMLSelectElement>('#weather-mode')!;
+  const rainHere=host.parentElement!.querySelector<HTMLButtonElement>('#weather-rain-here')!;
+  const moveRainHere=()=>weather.moveRain(focus);
+  rainHere.addEventListener('click',moveRainHere);
   settingsControls.prepend(speedControl);
   const resetCamera = settingsControls.querySelector<HTMLButtonElement>('#reset-camera')!;
-  resetCamera.onclick = () => { orbit.reset(); minimapUpdatedAt = -Infinity; };
+  resetCamera.onclick = () => orbit.reset();
   const wheelZoom = (event:WheelEvent) => {
     event.preventDefault();
     const unit=event.deltaMode===1 ? 16 : event.deltaMode===2 ? canvas.clientHeight : 1;
     camera.zoom=THREE.MathUtils.clamp(camera.zoom * 2**(-event.deltaY*unit/600),.5,2);
     camera.updateProjectionMatrix();
-    minimapUpdatedAt = -Infinity;
   };
   canvas.addEventListener('wheel',wheelZoom,{passive:false});
   const showSpeed = () => {
@@ -333,11 +341,19 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
   const savedSpecies=localStorage.getItem(speciesKey)?.split(',');
   const selectedKinds=new Set([...kinds].filter(kind=>!savedSpecies || savedSpecies.includes(kind)));
   const speciesField=document.createElement('fieldset'),legend=document.createElement('legend');
-  legend.textContent=thai?'มอนสเตอร์เป้าหมาย':'Target monsters';speciesField.append(legend);
+  const speciesGrid=document.createElement('div');speciesGrid.className='hunt-targets';
+  legend.textContent=thai?'มอนสเตอร์เป้าหมาย':'Target monsters';speciesField.append(legend,speciesGrid);
   for(const kind of kinds){
     const check=document.createElement('input'),label=document.createElement('label');
+    const portrait=document.createElement('img'),tick=document.createElement('span');
+    const name=monsters[kind][thai?'th':'en'];
     check.type='checkbox';check.value=kind;check.checked=selectedKinds.has(kind);
-    label.append(check,monsters[kind][thai?'th':'en']);speciesField.append(label);
+    check.setAttribute('aria-label',name);
+    label.className='hunt-target';label.title=name;
+    portrait.src='/assets/ui/monsters/'+kind+'.webp';portrait.alt='';portrait.draggable=false;
+    portrait.width=54;portrait.height=54;
+    tick.className='hunt-target-tick';tick.setAttribute('aria-hidden','true');
+    label.append(check,portrait,tick);speciesGrid.append(label);
     check.onchange=()=>{
       if(check.checked)selectedKinds.add(kind);else selectedKinds.delete(kind);
       localStorage.setItem(speciesKey,[...selectedKinds].join(','));
@@ -496,7 +512,8 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
       const alpha = mine || !player.moving ? 1 : 1 - Math.exp(-Math.min(delta, .1) / .045);
       view.mesh.position.x += (point.x - view.mesh.position.x) * alpha;
       view.mesh.position.z += (point.z - view.mesh.position.z) * alpha;
-      view.mesh.position.y = terrainHeight(data, view.mesh.position.x, view.mesh.position.z);
+      const {x,z}=view.mesh.position;
+      view.mesh.position.y=warpGate.walkHeight(x,z,terrainHeight(data,x,z));
       const movement = mine && prediction.ready ? prediction.movement : player;
       const serverTime=Date.now()/1000+network.clockOffset;
       const interval=mine?attackInterval(sheetStats.attackSpeed):(player.attackInterval??1);
@@ -592,10 +609,8 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
       targetLabel.style.left=((targetScreen.x+1)*width/2)+'px';
       targetLabel.style.top=((1-targetScreen.y)*height/2)+'px';
     }
-    const wave=(1+Math.sin(performance.now()*.0025))*.5;
-    warp.children[1].position.y=reducedMotion.matches ? .1 : .1+wave*.65;
-    warpScreen.copy(warp.position); warpScreen.y+=2; warpScreen.project(camera);
-    warpLabel.hidden=!network.connected || focus.distanceToSquared(warp.position)>70**2 ||
+    warpScreen.copy(warpGate.labelPosition).project(camera);
+    warpLabel.hidden=!network.connected || focus.distanceToSquared(warpGate.destination)>70**2 ||
       Math.max(Math.abs(warpScreen.x),Math.abs(warpScreen.y),Math.abs(warpScreen.z))>1;
     if(!warpLabel.hidden){
       warpLabel.style.left=((warpScreen.x+1)*width/2)+'px';
@@ -611,7 +626,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     const now = performance.now();
     if (now - minimapUpdatedAt >= 100) {
       if(field)showRange();
-      minimap.update(network.players, network.room?.sessionId, orbit.footprint(),wildlife?.targets,selectedPlayer);
+      minimap.update(network.players, network.room?.sessionId, focus,wildlife?.targets,selectedPlayer);
       minimapUpdatedAt = now;
     }
   };
@@ -690,7 +705,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
       if (!(event.buttons & 2)) { cancelPress(); return; }
       orbit.drag(event.clientX - orbitPress.x, event.clientY - orbitPress.y);
       orbitPress.x = event.clientX; orbitPress.y = event.clientY;
-      minimapUpdatedAt = -Infinity; event.preventDefault(); return;
+      event.preventDefault(); return;
     }
     if (event.pointerType !== 'touch') hoverPoint = { x: event.clientX, y: event.clientY };
   };
@@ -791,8 +806,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     if(!onWarp || lost || !network.connected || !prediction.ready || !network.players.get(network.room?.sessionId??'')?.hp)return;
     stopMovement();
     // Reuse authoritative pathfinding, bridge clearance and the existing arrival warp.
-    const point=new THREE.Vector3(portal.x,terrainHeight(data,portal.x,portal.z),portal.z);
-    if(moveToPoint({point,normal:new THREE.Vector3(0,1,0)},true))setPortalTravel(true);
+    if(moveToPoint({point:warpGate.destination,normal:new THREE.Vector3(0,1,0)},true))setPortalTravel(true);
   };
   const pointerdown = (event: PointerEvent) => {
     if (event.button === 2 && event.isPrimary && !lost) {
@@ -811,12 +825,14 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     const floor = player ? undefined : pickGround(raycaster.ray);
     const surface = player ? undefined : fortifications.pickWalkSurface(raycaster);
     const eye = raycaster.ray.origin;
-    const target = surface && (!floor || eye.distanceToSquared(surface.point) < eye.distanceToSquared(floor.point)) ? surface : floor;
+    const ground = surface && (!floor || eye.distanceToSquared(surface.point) < eye.distanceToSquared(floor.point)) ? surface : floor;
+    const gateHit=player ? undefined : warpGate.pick(raycaster);
+    const target=gateHit && (!ground || gateHit.distance**2<eye.distanceToSquared(ground.point)) ? gateHit : ground;
     if (event.pointerType !== 'touch') {
       // Mouse/pen presses are commands, not drag candidates. Moving the hand before
       // release must never cancel a direction change or wait for the next click.
       press = undefined;
-      if (player) selectPlayer(player); else if (target) moveToPoint(target);
+      if (player) selectPlayer(player); else if (target) moveToPoint(target,field || target===gateHit);
       return;
     }
     // Touch still distinguishes a tap from a swipe.
@@ -829,7 +845,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     if (!start || start.id !== event.pointerId || event.button !== 0 || lost || !network.connected
       || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
-    if (start.player) selectPlayer(start.player); else if (start.target) moveToPoint(start.target);
+    if (start.player) selectPlayer(start.player); else if (start.target) moveToPoint(start.target,field || start.target.point===warpGate.destination);
   };
   const cancelPress = () => {
     const id = orbitPress?.id ?? press?.id;
@@ -850,7 +866,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     const mine=network.players.get(network.room?.sessionId ?? '');
     minimap.travelButton.disabled=!revealed || !network.connected || !prediction.ready || !mine?.hp;
     if(portalTravel && !mine?.hp)setPortalTravel(false);
-    if(revealed && onWarp && mine && Math.hypot(mine.x-portal.x,mine.z-portal.z)<=PORTAL_RADIUS) {
+    if(revealed && onWarp && mine?.hp && Math.hypot(mine.x-portal.x,mine.z-portal.z)<=PORTAL_RADIUS) {
       onWarp(field?'city':'west-march'); return;
     }
     updateApproach();
@@ -862,6 +878,20 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     groves.update(camera, network.connected ? focus : undefined, reducedMotion.matches ? 0 : (now - startedAt) / 1000);
     if(network.connected)fortifications.update(camera,focus,reducedMotion.matches ? 0 : (now-startedAt)/1000);
     daylight.update(camera, focus, network.serverNow);
+    const preparingWeather=!revealed && network.connected && network.clockReady && initialModelsReady && prediction.ready;
+    try{
+      const conditions=weather.update({
+        mode:revealed || preparingWeather?weatherMode.value:'auto',
+        instant:preparingWeather,time:now/1000,dt:Math.min(delta,.1),focus,
+        daylight:daylight.paintedBrightness,solarHeat:daylight.solarHeat,
+        lightDirection:daylight.lightDirection,reducedMotion:reducedMotion.matches,
+        renderer,surfaces:precipitationSurfaces});
+      daylight.setClouds(conditions.seconds,conditions.coverage,conditions.storm,conditions.heat);
+    }catch(error){
+      if(revealed)throw error;
+      rejectReady(error instanceof Error?error:new Error('Weather preparation failed',{cause:error}));return;
+    }
+    warpGate.update(reducedMotion.matches?0:(now-startedAt)/1000,daylight.lanternStrength,focus,renderer.getPixelRatio());
     if(network.connected)buildings.update(camera,focus,daylight.paintedBrightness,reducedMotion.matches ? 0 : (now-startedAt)/1000,daylight.lanternStrength);
     viewDistance.update(focus);
     levelUpAura.update(now,focus,camera,reducedMotion.matches);
@@ -870,6 +900,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
       onLoad('session');
       if(initialModelsReady && prediction.ready){
         onLoad('avatar');
+        if(preparingWeather)onLoad('weather');
         if(!gpuPrepared && !compiling){
           compiling=true;
           void renderer.compileAsync(scene,camera).then(()=>{
@@ -891,7 +922,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     event.preventDefault(); lost = true; stop(); status.hidden = false;
     status.textContent = thai ? 'กำลังกู้คืนภาพสามมิติ…' : 'Restoring the 3D view…';
   };
-  const contextRestored = () => { lost = false; sun.shadow.needsUpdate = true; status.hidden = true; previousFrame = performance.now(); animate(); };
+  const contextRestored = () => { lost = false; sun.shadow.needsUpdate = true; weather.invalidateFloor(); status.hidden = true; previousFrame = performance.now(); animate(); };
   const visibility = () => {
     cancelAnimationFrame(frame);cancelPress();pointerleave();
     if(!document.hidden){
@@ -917,11 +948,11 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     canvas.removeEventListener('contextmenu', contextmenu);
     canvas.removeEventListener('webglcontextlost', contextLost); canvas.removeEventListener('webglcontextrestored', contextRestored);
     document.removeEventListener('visibilitychange', visibility); window.removeEventListener('blur', blur); window.removeEventListener('pagehide', pagehide);
-    host.removeEventListener('mythraven:settings-open', blur); speedControl.remove(); canvas.removeEventListener('wheel',wheelZoom);
+    host.removeEventListener('mythraven:settings-open', blur); rainHere.removeEventListener('click',moveRainHere); weather.dispose(); speedControl.remove(); canvas.removeEventListener('wheel',wheelZoom);
     resetCamera.onclick = null;
     window.removeEventListener('keydown',huntShortcut);
     routeLights.dispose();huntRing.removeFromParent();ringGeometry.dispose();huntRing.material.dispose();huntControls.remove();huntPanel.remove();
-    projectiles.destroy();impacts.destroy();levelUpAura.destroy();feedback.destroy();controls.remove();vitals.remove();targetLabel.remove(); warpLabel.remove(); wildlife?.dispose(); elraLabel.remove(); elra?.dispose(); removeViews(); characters.dispose(); minimap.destroy(); bankGrass.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); daylight.dispose(); disposeObject(scene); tiles.dispose(); renderer.dispose(); renderer.forceContextLoss();
+    projectiles.destroy();impacts.destroy();levelUpAura.destroy();feedback.destroy();controls.remove();vitals.remove();targetLabel.remove(); warpLabel.remove(); warpGate.dispose(); wildlife?.dispose(); elraLabel.remove(); elra?.dispose(); removeViews(); characters.dispose(); minimap.destroy(); bankGrass.dispose(); buildings.dispose(); fortifications.dispose(); groves.dispose(); daylight.dispose(); disposeObject(scene); tiles.dispose(); renderer.dispose(); renderer.forceContextLoss();
     canvas.remove(); footVitals.element.remove(); modelStatus.remove(); status.remove(); hint.remove(); panel.remove(); delete host.dataset.renderer; delete host.dataset.terrainSize;
   };
   const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) destroy(); };
@@ -931,7 +962,7 @@ export async function mountTerrainWorld(host: HTMLElement, displayName = '', cha
     return { player: { x: focus.x, y: focus.y, z: focus.z }, moving: prediction.movement.moving || prediction.settling || (mine?.moving ?? false),
       destination: prediction.destination ?? (mine?.moving ? { x: mine.targetX, z: mine.targetZ } : undefined),
       camera: camera.position.toArray(), rotation: camera.quaternion.toArray(), zoom: camera.zoom,
-      orbit: orbit.inspect(), lighting: daylight.inspect(),
+      orbit: orbit.inspect(), lighting: daylight.inspect(), weather:weather.inspect(),
       hoveredPlayer, selectedPlayer,
       avatars: Object.fromEntries([...views].map(([id, view]) => [id, { ...view.avatar.inspect(), heading: view.mesh.rotation.y }])),
       turning: prediction.movement.turning, heading: prediction.movement.heading,

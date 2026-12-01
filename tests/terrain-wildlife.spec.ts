@@ -12,7 +12,14 @@ test('forest HUD, glowing radar types and server-driven roaming stay usable on d
         partyPreview:()=>{
           const id=network.room.sessionId,p=network.players.get(id),players=new Map([[id,p],
             ['party',{...p,name:'Party',x:p.x-25,z:p.z-20}],['other',{...p,name:'Other',x:p.x-45,z:p.z-20}]]);
-          minimap.update(players,id,orbit.footprint(),wildlife?.targets,undefined,new Set(['party']));minimapUpdatedAt=performance.now()+10000;
+          minimap.update(players,id,focus,wildlife?.targets,undefined,new Set(['party']));minimapUpdatedAt=performance.now()+10000;
+        },
+        radarPreview:(x)=>{
+          const id=network.room.sessionId,p=network.players.get(id);
+          const sample=(distance,alive=true)=>({position:{x:distance,z:0},alive,th:'เป้าทดสอบ',en:'Test target'});
+          const animals=new Map([['radar-edge',sample(150)],['radar-outside',sample(150.5)],['radar-dead',sample(20,false)]]);
+          minimap.update(new Map([[id,p]]),id,{x,z:0},animals,'radar-outside');
+          minimapUpdatedAt=performance.now()+10000;
         }};
       renderer.render(scene, camera);`);
     await route.fulfill({response,body});
@@ -33,7 +40,8 @@ test('forest HUD, glowing radar types and server-driven roaming stay usable on d
   await expect(page.locator('[data-marker-type=party]')).toHaveCount(1);
   await expect(page.locator('[data-marker-type=other]')).toHaveCount(1);
   for(const [kind,asset] of Object.entries({self:'ring-cyan',other:'dot-gray',party:'dot-green',monster:'dot-red',portal:'ring-gold'})){
-    const fill=await page.locator(`[data-marker-type=${kind}]`).first().getAttribute('fill');
+    const marker=page.locator(`[data-marker-type=${kind}]`).first();
+    const fill=await (kind==='portal'?marker.locator('circle[fill^="url"]'):marker).getAttribute('fill');
     const pattern=fill?.match(/^url\(#(.+)\)$/)?.[1];
     expect(pattern).toBeTruthy();
     await expect(page.locator(`[id="${pattern}"] image`)).toHaveAttribute('href',`/assets/ui/minimap/${asset}.webp`);
@@ -46,6 +54,16 @@ test('forest HUD, glowing radar types and server-driven roaming stay usable on d
     expect(hunt.x+hunt.width).toBeLessThan(gear.x);
     await page.screenshot({path:`test-results/wildlife/${name}.png`});
   }
+  await page.evaluate(()=>(window as any).wildlifeQA.radarPreview(0));
+  const radar=page.locator('.minimap-radar');
+  await expect(radar).toHaveAttribute('r','76.8');
+  await expect(radar).toHaveAttribute('cx','128');
+  await expect(page.locator('[data-monster=radar-edge]')).toBeVisible();
+  await expect(page.locator('[data-monster=radar-outside]')).toBeHidden();
+  await expect(page.locator('[data-monster=radar-dead]')).toBeHidden();
+  await page.evaluate(()=>(window as any).wildlifeQA.radarPreview(2));
+  await expect(page.locator('[data-monster=radar-outside]')).toBeVisible();
+  expect(await radar.getAttribute('cx')).toBe(await page.locator('[data-marker-type=self]').getAttribute('cx'));
   expect(errors).toEqual([]);
 });
 

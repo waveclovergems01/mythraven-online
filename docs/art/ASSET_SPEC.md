@@ -4,6 +4,10 @@
 
 The two 192 × 192 transparent WebP files under `public/assets/ui/hairstyles` are orthographic front renders of the current shared male hair GLBs in their original colors. Render only the hair mesh with a common scale for both styles. Novice, Warrior and Archer share the same two tiles. The full character preview shows the player's selected dye. The earlier head-and-shoulders renders and temporary bake outputs were removed.
 
+## Auto-hunt target icons
+
+The 96 × 96 transparent WebP icons under `public/assets/ui/monsters` are three-quarter orthographic renders of the existing `meadow-rabbit.glb` and `wolf-cube.glb` in their authored idle poses. The auto-hunt panel draws the selection state in CSS around the portraits and exposes localized names on the checkboxes. Candidate files were moved into their validated runtime paths. No raster generation or exporter is retained.
+
 > The 2D runtime was retired on 2026-11-25. References in earlier entries to the Phaser scene, sprite atlases and its map layers are historical. See the repository art inventory for active sources.
 
 ## Loading-screen illustrations — 2026-11-23
@@ -13,6 +17,13 @@ Owner-supplied backgrounds live in `public/assets/loading/*.png`. `shared/loadin
 Plaza paving uses continuous cobblestone up to the fountain base and through road junctions. The circle and diamond line overlays are retired. Local cloth masks in flag-panels.json identify free pennants and hanging banners on the city architecture. Their moving vertices and shadow pass share one wind phase per world location. Poles and attachment edges stay fixed.
 
 Current plaza fountain revision: place the 9-unit source model at 2.5 uniform scale (22.5 high, about 38.4 across). Its circular collision and plaza inlay follow the enlarged footprint. Clear sea-blue water shows the stone beneath. Shallow traveling waves and ripples from the urn impact deform the surface, replacing the earlier bright caustic spots and separate ripple rings.
+
+## Crystal warp gate — 2026-11-25
+
+- City and West March use byte-identical owner files `public/assets/models/warp-gate/warp-gate.glb` and `texture_emissive.png`. The embedded painted atlas supplies base color. The external UV-matched atlas boosts blue and violet emission at night. Uniform scale 13.8 triples the previous dimensions and yields a height of about 24.4 world units. Arrivals are set 16 units from the portal center to start clear of the enlarged stairs.
+- The shrine faces the inward approach on each map. The deck guides avatar height and the transition activates near its center. Floor sigil, dimensional veil, crossed rising rays, spiral ribbon and ascending motes are code-native shader layers. The model and effects share the world fog range and respect reduced motion.
+- The city shrine now sits on the dry shoulder beside the west bridge landing and faces the approach. The expanded clearing removes one outer-bank tree. Both minimaps show a cyan crystal above the existing gold bezel, with an inset icon and a pointer to the exact position at the map edge.
+- The concept image stays external as a visual reference. The earlier procedural torus markers were removed. No raster generation, temporary art files or exporter are involved.
 
 ## Central angel fountain and basin water — 2026-11-15
 
@@ -715,10 +726,12 @@ The current class name uses the owner's `Ornate Gold-Trimmed Indigo Banner.png`,
 
 ### Level-up aura
 
-The owner's `Magical Aura Burst Animation.gif` (305 × 302, 16 frames, 1.92 seconds) guides the timing, gold light, and botanical shapes. The runtime Three.js aura lasts 580 ms. Its render layers include expanding ground rings, a light column, rising gold ribbons, sparks, green leaves, and pink petals. The grass sprig layer was retired. The leaves and petals use 70% of their original horizontal travel. The GIF is a reference and the game draws the layers procedurally. The owner's MP3 is copied byte-for-byte to `public/assets/audio/combat/levelup_aura_chime.mp3` and uses the player's sound effects volume.
+The owner's `Magical Aura Burst Animation.gif` (305 × 302, 16 frames, 1.92 seconds) guides the timing, gold light, and botanical shapes. The runtime Three.js aura lasts 1 second. Its render layers include expanding ground rings, a light column, rising gold ribbons, sparks, green leaves, and pink petals. The grass sprig layer was retired. The leaves and petals use 70% of their original horizontal travel. The GIF is a reference and the game draws the layers procedurally. The owner's MP3 is copied byte-for-byte to `public/assets/audio/combat/levelup_aura_chime.mp3` and uses the player's sound effects volume.
 
-The owner's `Golden Aura Helix Spiral.png` guides the tapered gold ribbons and fine filaments. A separate rotating base glow, 18 instanced beams inside the outer ring, and buoyant dust add light around the player. Each burst samples new positions, angles, and particle shapes. Light layers use 80–100% of the 580 ms window, while leaves and petals use 70–100%. The reference image remains external.
+The owner's `Golden Aura Helix Spiral.png` guides the tapered gold ribbons and fine filaments. A separate rotating base glow, 18 instanced beams inside the outer ring, and buoyant dust add light around the player. Each burst samples new positions, angles, and particle shapes. Light layers use 80–100% of the one-second window, while leaves and petals use 70–100%. The reference image remains external.
 
 Each burst now draws three or four gold ribbons. Each ribbon sweeps through 40–50 degrees from the player's feet to about head height. The leading edge travels upwards and the trailing edge fades behind it.
 
 The perimeter beams are wider, wave slightly around the ring, and fade upwards behind their rising tips. The center column retains its own shader.
+
+Consecutive level gains spawn overlapping aura groups. Each group has an independent one-second animation window and leaves the scene when its own window expires.

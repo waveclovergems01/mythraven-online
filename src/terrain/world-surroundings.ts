@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {TERRAIN,type TerrainData,groundVariation,smoothstep} from './terrain-data';
-import {trailZ} from '../../shared/west-march.mjs';
+import {mapPortal,PORTAL_TREE_CLEARANCE,trailZ} from '../../shared/west-march.mjs';
 import type {TreePlacement} from '../../shared/terrain-props.mjs';
 import {createGroundMaterial,type TerrainTiles} from './terrain-materials';
 
@@ -35,7 +35,8 @@ export function sceneryTrees(data:TerrainData):TreePlacement[]{
     if(random()<.22)continue;
     result.push({id:'scenery-'+result.length,x:px,z:pz,model:random()<.6?0:1,scale:1.2+random()*.6,yaw:random()*Math.PI*2,radius:0,region:'scenery'});
   }
-  return result;
+  const portal=mapPortal(data);
+  return result.filter(tree=>Math.hypot(tree.x-portal.x,tree.z-portal.z)>=PORTAL_TREE_CLEARANCE);
 }
 
 /** Render-only ring. The navigation data, terrain picker and minimap never receive these vertices. */

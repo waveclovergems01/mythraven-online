@@ -82,6 +82,8 @@ export function createGroundMaterial(tiles: TerrainTiles) {
   material.customProgramCacheKey = () => 'terrain-painted-city-paving-v7';
   material.onBeforeCompile = shader => {
     softenPaintedLighting(shader);
+    shader.fragmentShader='#define WEATHER_GROUND\n'+shader.fragmentShader;
+    shader.vertexShader='#define WEATHER_GROUND\n'+shader.vertexShader;
     shader.uniforms.grassTile = { value: tiles.grass };
     shader.uniforms.dirtTile = { value: tiles.dirt };
     shader.uniforms.grassEarthTile = { value: tiles.grassEarth };

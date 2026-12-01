@@ -5,6 +5,48 @@ import {nearestHuntTarget} from '../src/terrain/hunt-target';
 import {TerrainMovement} from '../shared/terrain-movement.mjs';
 import {buildWestMarch} from '../shared/west-march.mjs';
 
+test('monster portraits toggle the saved auto-hunt targets',async({page})=>{
+  test.setTimeout(90000);
+  await page.route('**/src/terrain/TerrainWorld.ts*',async route=>{
+    const response=await route.fetch();
+    const body=(await response.text()).replace('renderer.render(scene, camera);',`
+      window.enterHuntField=()=>onWarp('west-march');
+      renderer.render(scene, camera);
+    `);
+    await route.fulfill({response,body});
+  });
+  await page.setViewportSize({width:1280,height:800});
+  await page.goto('/');
+  await page.locator('#guest').click();
+  await chooseCharacter(page);
+  await page.keyboard.press('i');
+  await page.locator('[data-item=dagger]').click({button:'right'});
+  await expect(page.locator('#journal-bag .bag-count')).toHaveText('0 / 200');
+  await page.keyboard.press('i');
+  await page.evaluate(()=>(window as any).enterHuntField());
+  await expect(page.locator('#game')).toHaveAttribute('data-area','west-march',{timeout:60000});
+  await expect(page.locator('.scene-loading')).toBeHidden({timeout:60000});
+  await page.locator('.hunt-launch').click();
+  const panel=page.locator('.hunt-panel');
+  const rabbit=panel.getByRole('checkbox',{name:/กระต่ายโคลเวอร์|Clover Hare/});
+  const wolf=panel.getByRole('checkbox',{name:/ลูกหมาป่าแอชเฟอร์|Ashfur Pup/});
+  await expect(rabbit).toBeChecked();
+  await expect(wolf).toBeChecked();
+  await expect.poll(()=>panel.locator('.hunt-target img').evaluateAll(images=>
+    images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96]);
+  await rabbit.click();
+  await expect(rabbit).not.toBeChecked();
+  expect(await page.evaluate(()=>localStorage.getItem('mr.auto-species.west-march'))).toBe('wolf');
+  await panel.screenshot({path:'test-results/hunt-icons/target-picker.png'});
+  await wolf.click();
+  await expect(page.locator('.auto-combat')).toBeDisabled();
+  await rabbit.focus();
+  await rabbit.press('Space');
+  await expect(rabbit).toBeChecked();
+  await expect(wolf).not.toBeChecked();
+  await expect(page.locator('.auto-combat')).toBeEnabled();
+});
+
 test('a nearby hunt on the same bank takes priority over a longer bridge detour',()=>{
   const movement=new TerrainMovement(buildWestMarch());
   Object.assign(movement.position,{x:82,z:-100});

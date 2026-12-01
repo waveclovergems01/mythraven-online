@@ -6,6 +6,7 @@ import { createFortifications } from '../../shared/terrain-fortifications.mjs';
 import {createCityLayout} from '../../shared/city-layout.mjs';
 import {FIELD_LIMIT,FIELD_PORTAL,mapPortal,trailZ} from '../../shared/west-march.mjs';
 import type {WildlifeTarget} from './frontier-wildlife';
+import {FOG_START} from './view-distance';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const SIZE = 256;
@@ -40,7 +41,7 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
   }
   const markerFill=(kind:keyof typeof markerStyles)=>'url(#'+markerPrefix+kind+')';
   svg.append(defs);
-  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', thai ? 'แผนที่พื้นดิน ร่องน้ำ และตำแหน่งผู้เล่น' : 'Terrain, river and player locations');
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', thai ? 'แผนที่พื้นดิน ร่องน้ำ ตำแหน่งผู้เล่น และจุดวาร์ป' : 'Terrain, river, player and portal locations');
   const base = document.createElementNS(SVG, 'rect');
   base.setAttribute('width', '256'); base.setAttribute('height', '256'); base.setAttribute('fill', '#73adb7'); svg.append(base);
   // Merge horizontal runs into two SVG paths; detail is fixed regardless of HUD size.
@@ -65,7 +66,6 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
     const path = document.createElementNS(SVG, 'path'); path.setAttribute('d', d);
     path.setAttribute('fill', index ? '#94af6b' : '#d0b984'); svg.append(path);
   });
-  const footprint = document.createElementNS(SVG, 'polygon'); footprint.classList.add('minimap-camera');
   if (field) {
     const trail = document.createElementNS(SVG,'polyline');
     const points = [];
@@ -110,21 +110,38 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
   for(const g of fortifications.gates)for(const sign of [-1,1])line({x:g.x+g.tangent.x*g.passage*sign,z:g.z+g.tangent.z*g.passage*sign},{x:g.x+g.tangent.x*g.half*sign,z:g.z+g.tangent.z*g.half*sign},'#9e7250',3);
   for(const t of fortifications.towers){const dot=document.createElementNS(SVG,'circle');dot.setAttribute('cx',String(mapCoordinate(t.x)));dot.setAttribute('cy',String(mapCoordinate(t.z)));dot.setAttribute('r','3');dot.setAttribute('fill','#934b34');fortMarkers.append(dot);}
   svg.append(fortMarkers);
-  const destination = mapPortal(data), warp = document.createElementNS(SVG,'circle');
-  warp.setAttribute('cx',String(mapCoordinate(destination.x))); warp.setAttribute('cy',String(mapCoordinate(destination.z)));
-  warp.setAttribute('r',String(markerStyles.portal.radius)); warp.setAttribute('fill',markerFill('portal'));
+  const destination = mapPortal(data), warp = document.createElementNS(SVG,'g');
+  const warpX=mapCoordinate(destination.x),warpY=mapCoordinate(destination.z);
+  const inset=13;
+  const iconX=Math.max(inset,Math.min(SIZE-inset,warpX)),iconY=Math.max(inset,Math.min(SIZE-inset,warpY));
+  warp.setAttribute('transform',`translate(${iconX} ${iconY})`);
   warp.dataset.markerType='portal';
   const warpTitle = document.createElementNS(SVG,'title');
   warpTitle.textContent = field ? (thai ? 'กลับเมือง' : 'To the city') : (thai ? 'ไปทุ่งชายแดนตะวันตก' : 'To West March');
-  warp.append(warpTitle); svg.append(warp);
-  footprint.setAttribute('fill', '#fff4cc'); footprint.setAttribute('fill-opacity', '.1');
-  footprint.setAttribute('stroke', '#fff2ca'); footprint.setAttribute('stroke-width', '1'); footprint.style.display = 'none';
-  svg.append(footprint);
+  const pointer=document.createElementNS(SVG,'path');
+  pointer.setAttribute('d',`M0 0L${warpX-iconX} ${warpY-iconY}`);
+  pointer.setAttribute('stroke','#9fffff');pointer.setAttribute('stroke-width','2');
+  const rim=document.createElementNS(SVG,'circle');
+  rim.setAttribute('r','9');rim.setAttribute('fill','#142251');
+  rim.setAttribute('stroke','#aef9ff');rim.setAttribute('stroke-width','1.35');
+  const bezel=document.createElementNS(SVG,'circle');
+  bezel.setAttribute('r',String(markerStyles.portal.radius));bezel.setAttribute('fill',markerFill('portal'));
+  const crystal=document.createElementNS(SVG,'path');
+  crystal.setAttribute('d','M0 -6 4.4 0 0 6 -4.4 0Z');crystal.setAttribute('fill','#b2ffff');
+  crystal.setAttribute('stroke','#fff');crystal.setAttribute('stroke-width','.8');
+  warp.append(warpTitle,pointer,rim,bezel,crystal);
+  const radar=document.createElementNS(SVG,'circle');
+  radar.classList.add('minimap-radar');
+  radar.setAttribute('r',String(FOG_START*SIZE/TERRAIN.size));
+  radar.setAttribute('fill','#e1ffdc');radar.setAttribute('fill-opacity','.065');
+  radar.setAttribute('stroke','#d5fff0');radar.setAttribute('stroke-width','1.25');
+  radar.style.display='none';svg.append(radar);
   const wildlifeDots = document.createElementNS(SVG,'g'); svg.append(wildlifeDots);
   const animalMarkers=new Map<string,SVGCircleElement>();
   const boundary=document.createElementNS(SVG,'circle');
   boundary.setAttribute('fill','none');boundary.setAttribute('stroke','#ffe39a');boundary.setAttribute('stroke-width','1.5');
   boundary.style.display='none';if(field)svg.append(boundary);
+  svg.append(warp);
   const dots = document.createElementNS(SVG, 'g'); svg.append(dots);
   const travelButton=document.createElement('button');
   travelButton.type='button';travelButton.className='terrain-portal-travel';travelButton.disabled=true;
@@ -141,7 +158,15 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
       boundary.setAttribute('r',String(radius*SIZE/TERRAIN.size));
     },
     update(players: ReadonlyMap<string, TerrainPlayer>, ownId: string | undefined,
-      view: { x: number; z: number }[], animals?:ReadonlyMap<string,WildlifeTarget>, selected?:string, partyMembers:ReadonlySet<string>=NO_PARTY) {
+      ownPosition?:{x:number;z:number}, animals?:ReadonlyMap<string,WildlifeTarget>, selected?:string, partyMembers:ReadonlySet<string>=NO_PARTY) {
+      const ownPlayer=ownId ? players.get(ownId) : undefined;
+      const center=ownPlayer && (ownPosition??ownPlayer);
+      radar.style.display=center?'':'none';
+      if(center){
+        radar.setAttribute('cx',String(mapCoordinate(center.x)));
+        radar.setAttribute('cy',String(mapCoordinate(center.z)));
+      }
+      for(const [id,dot] of animalMarkers)if(!animals?.has(id)){dot.remove();animalMarkers.delete(id);}
       if(animals) for(const [id,animal] of animals) {
         let dot=animalMarkers.get(id);
         if(!dot){
@@ -151,9 +176,10 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
           const tooltip=document.createElementNS(SVG,'title');tooltip.textContent=thai?animal.th:animal.en;
           dot.append(tooltip);wildlifeDots.append(dot);animalMarkers.set(id,dot);
         }
-        const display=animal.alive?'':'none';
+        const inRange=!!center && (animal.position.x-center.x)**2+(animal.position.z-center.z)**2<=FOG_START**2;
+        const display=animal.alive && inRange?'':'none';
         if(dot.style.display!==display)dot.style.display=display;
-        if(!animal.alive)continue;
+        if(display)continue;
         const radius=String(markerStyles.monster.radius*(selected===id?1.5:1));
         if(dot.getAttribute('r')!==radius)dot.setAttribute('r',radius);
         const x=mapCoordinate(animal.position.x).toFixed(1),y=mapCoordinate(animal.position.z).toFixed(1);
@@ -173,12 +199,11 @@ export function createTerrainMinimap(host: HTMLElement, data: TerrainData, thai:
         dot.dataset.mine = String(mine);dot.dataset.markerType=kind;
         dot.setAttribute('r',String(markerStyles[kind].radius));
         dot.setAttribute('fill',markerFill(kind));
-        dot.setAttribute('cx', String(mapCoordinate(player.x))); dot.setAttribute('cy', String(mapCoordinate(player.z)));
+        const position=mine && center?center:player;
+        dot.setAttribute('cx', String(mapCoordinate(position.x))); dot.setAttribute('cy', String(mapCoordinate(position.z)));
       }
       const own = ownId ? markers.get(ownId) : undefined;
       if (own && dots.lastElementChild!==own) dots.append(own); // Keep the local marker on top.
-      footprint.style.display = own ? '' : 'none';
-      footprint.setAttribute('points', view.map(point => `${mapCoordinate(point.x)},${mapCoordinate(point.z)}`).join(' '));
     },
     destroy() { panel.remove(); markers.clear(); },
   };

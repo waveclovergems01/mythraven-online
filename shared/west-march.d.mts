@@ -2,6 +2,7 @@ import type { TerrainData } from './terrain-data.mjs';
 import type { GroundPoint } from './terrain-movement.mjs';
 export type Area = 'city' | 'west-march';
 export const FIELD_PORTAL: GroundPoint, FIELD_ARRIVAL: GroundPoint, PORTAL_RADIUS: number;
+export const WARP_GATE_SCALE: number, PORTAL_TREE_CLEARANCE: number;
 export const FIELD_LIMIT: number;
 export const FIELD_CROSSINGS: (GroundPoint & {id:string;axis:'x'|'z'})[];
 export function trailZ(x: number): number;

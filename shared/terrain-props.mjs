@@ -1,6 +1,6 @@
 import { isFortificationPlantingClear } from './terrain-fortifications.mjs';
 import {isCityPlantingClear} from './city-layout.mjs';
-import {FIELD_LIMIT,FIELD_PORTAL,trailZ} from './west-march.mjs';
+import {FIELD_LIMIT,FIELD_PORTAL,mapPortal,PORTAL_TREE_CLEARANCE,trailZ} from './west-march.mjs';
 export const TREE_MODELS = [
   { id: 'oak', url: '/assets/models/trees/tree-oak-green.glb', height: 9, radius: 1.05, scaleMin: 1.3, scaleMax: 1.95 },
   { id: 'pine', url: '/assets/models/trees/tree-pine-green.glb', height: 11, radius: .85, scaleMin: 1.25, scaleMax: 1.85 },
@@ -28,7 +28,17 @@ export function createTreePlacements(data) {
       trees.push({id:'march-tree-'+i,x,z,model,scale,yaw:random()*Math.PI*2,
         radius:TREE_MODELS[model].radius*scale,region:'west-march'});
     }
-    placementsCache.set(data, trees); return trees;
+    // Thin the interior after generation so the belt at the edge keeps its exact layout.
+    const innerLimit=FIELD_LIMIT-32;
+    let interior=0,retained=0;
+    const cleared=trees.filter(({x,z})=>{
+      if(Math.hypot(x-FIELD_PORTAL.x,z-FIELD_PORTAL.z)<PORTAL_TREE_CLEARANCE)return false;
+      if(Math.max(Math.abs(x),Math.abs(z))>=innerLimit)return true;
+      if(Math.round(++interior*.4)<=retained)return false;
+      retained++;
+      return true;
+    });
+    placementsCache.set(data,cleared); return cleared;
   }
   // The central land component stays open inside the perimeter grove.
   const city = new Uint8Array(side * side), queue = new Int32Array(city.length);
@@ -66,7 +76,9 @@ export function createTreePlacements(data) {
       radius: TREE_MODELS[model].radius * scale, region: inner ? 'city-ring' : 'outer-bank' });
     counts[inner]++;
   }
-  placementsCache.set(data, result); return result;
+  const portal=mapPortal(data);
+  const cleared=result.filter(tree=>Math.hypot(tree.x-portal.x,tree.z-portal.z)>=PORTAL_TREE_CLEARANCE);
+  placementsCache.set(data,cleared); return cleared;
 }
 
 /** Same trunk proxies on server and client; canopies never block walking. */

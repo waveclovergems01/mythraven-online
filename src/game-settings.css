@@ -39,9 +39,12 @@
 .settings-close { width: 34px; height: 34px; border: 0; border-radius: 4px; background: transparent; color: #c9d1be; font-size: 26px; }
 .settings-close:hover { background: #ffffff10; }
 .settings-controls { min-height: 130px; padding: 24px 22px; }
-.settings-categories { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; padding:12px 22px; border-bottom:1px solid #8e81523d; }
+.settings-categories { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:12px 22px; border-bottom:1px solid #8e81523d; }
 .settings-categories button { padding:7px; border:1px solid #88784e80; border-radius:4px; color:inherit; background:transparent; }
 .settings-categories button[aria-pressed="true"] { color:#ffe4a0; border-color:#d7bd80; background:#d7bd8020; }
+.settings-weather-mode { display:block; margin-bottom:8px; color:var(--settings-gold); }
+#weather-mode { width:100%; padding:8px; border:1px solid var(--settings-edge); border-radius:4px; background:#1a2b26; color:inherit; font:inherit; color-scheme:dark; }
+#weather-rain-area { color:#b8c5b8; font-size:12px; line-height:1.5; }
 .audio-group { margin-top:14px; padding-top:12px; border-top:1px solid #8e81523d; }
 .audio-toggle { display:flex; gap:8px; align-items:center; margin-bottom:12px; color:#dfc48a; font-size:13px; }
 .audio-toggle input { width:16px; height:16px; margin:0; }

@@ -6,19 +6,21 @@ export const SHADOW_FULL_DISTANCE=FOG_START;
 export const SHADOW_FADE_END=VIEW_DISTANCE;
 export const SHADOW_CAMERA_EXTENT=280;
 /** Player-centred fog agrees with the distance culler regardless of camera orbit/zoom. */
-export function createViewDistance(scene:THREE.Scene,installSpill?: (shader:SurfaceShader)=>void){
+export function createViewDistance(scene:THREE.Scene,installSpill?: (shader:SurfaceShader)=>void,
+  installWeather?: (shader:SurfaceShader)=>void){
   const focus={value:new THREE.Vector2()},seen=new WeakSet<THREE.Material>();
   const entries:{object:THREE.Object3D;box:THREE.Box3}[]=[];
   const box=new THREE.Box3();
   let lastX=Infinity,lastZ=Infinity;
-  function materials(root:THREE.Object3D){root.traverse(object=>{
+  function materials(root:THREE.Object3D,receivesWeather=false){root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return;
     for(const material of Array.isArray(object.material)?object.material:[object.material]){
       if(seen.has(material) || !('fog' in material) || !material.fog)continue;
       seen.add(material);
       const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
       const spill=material instanceof THREE.MeshStandardMaterial && installSpill;
-      material.customProgramCacheKey=()=>key+'-player-distance-shadow-v3'+(spill?'-lantern-spill':'');
+      const weather=receivesWeather && material instanceof THREE.MeshStandardMaterial && installWeather;
+      material.customProgramCacheKey=()=>key+'-player-distance-shadow-v3'+(spill?'-lantern-spill':'')+(weather?'-weather':'');
       material.onBeforeCompile=(shader:Parameters<THREE.Material['onBeforeCompile']>[0],renderer:THREE.WebGLRenderer)=>{
         compile.call(material,shader,renderer);shader.uniforms.distanceFocus=focus;
         shader.vertexShader='varying vec3 distanceWorld;\n'+shader.vertexShader;
@@ -38,11 +40,12 @@ export function createViewDistance(scene:THREE.Scene,installSpill?: (shader:Surf
           gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,distanceFog);
           #endif`);
         if(spill)spill(shader);
+        if(weather)weather(shader);
       };
       material.needsUpdate=true;
     }
   });}
-  function addStatic(root:THREE.Object3D){
+  function addStatic(root:THREE.Object3D,receivesWeather=false){
     // Spatially split broad species/building batches. Bridge pick surfaces retain their identity.
     const instances:THREE.InstancedMesh[]=[];
     root.traverse(o=>{if(o instanceof THREE.InstancedMesh && o.name!=='city-stone-bridge')instances.push(o);});
@@ -65,7 +68,7 @@ export function createViewDistance(scene:THREE.Scene,installSpill?: (shader:Surf
       }
       source.removeFromParent();source.dispose();
     }
-    materials(root);root.updateWorldMatrix(true,true);
+    materials(root,receivesWeather);root.updateWorldMatrix(true,true);
     root.traverse(object=>{if(!(object instanceof THREE.Mesh) || !object.visible)return;
       box.setFromObject(object);entries.push({object,box:box.clone()});
     });

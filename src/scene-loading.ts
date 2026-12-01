@@ -1,7 +1,7 @@
 import './scene-loading.css';
 import pictures from '../shared/loading-art.json';
 
-export const LOAD_STEPS=['art','module','terrain','textures','trees','bridges','buildings','character','inhabitants','scene','session','avatar','gpu','ready'] as const;
+export const LOAD_STEPS=['art','module','terrain','textures','trees','bridges','buildings','character','inhabitants','scene','session','avatar','weather','gpu','ready'] as const;
 export type LoadStep=typeof LOAD_STEPS[number];
 let lastPicture=-1;
 
@@ -29,7 +29,7 @@ export function mountSceneLoading(host:HTMLElement,thai:boolean,field:boolean){
     textures:['พื้นผิว','Textures'],trees:['ต้นไม้','Trees'],bridges:['ประตูและสะพาน','Gates and bridges'],
     buildings:['สิ่งก่อสร้าง','Buildings'],character:['โมเดลตัวละคร','Character models'],inhabitants:['NPC และมอนสเตอร์','NPCs and monsters'],
     scene:['องค์ประกอบฉาก','Scene objects'],session:['เชื่อมต่อแผนที่','Map connection'],avatar:['ตัวละครพร้อม','Character ready'],
-    gpu:['ภาพพร้อมแสดง','Rendering ready'],ready:['พร้อมเดินทาง','Ready']
+    weather:['สภาพอากาศพร้อม','Weather ready'],gpu:['ภาพพร้อมแสดง','Rendering ready'],ready:['พร้อมเดินทาง','Ready']
   };
   const blockKeys=(event:KeyboardEvent)=>event.stopImmediatePropagation();
   window.addEventListener('keydown',blockKeys,true);

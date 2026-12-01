@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const LEVEL_UP_DURATION_MS = 580;
+export const LEVEL_UP_DURATION_MS = 1000;
 
 const surfaceVertex = `
 varying vec2 vUv;
@@ -203,12 +203,10 @@ function instancedPlane(plane:THREE.PlaneGeometry,count:number){
   return geometry;
 }
 
-export function createLevelUpAura(scene:THREE.Scene){
+function createAuraBurst(){
   const age={value:0};
   const group=new THREE.Group();
   group.name='level-up-aura';
-  group.visible=false;
-  scene.add(group);
 
   function layer(name:string,geometry:THREE.BufferGeometry,vertexShader:string,fragmentShader:string,glow=true,
     uniforms:Record<string,THREE.IUniform>={}){
@@ -267,6 +265,7 @@ export function createLevelUpAura(scene:THREE.Scene){
 
   let startedAt=-Infinity;
   return {
+    group,
     play(){
       const random=THREE.MathUtils.randFloat,tau=2*Math.PI,phase=random(0,tau);
       groundLife.value=random(.8,1);
@@ -301,20 +300,50 @@ export function createLevelUpAura(scene:THREE.Scene){
     },
     update(now:number,position:THREE.Vector3,camera:THREE.Camera,reducedMotion:boolean){
       const progress=Math.max(0,(now-startedAt)/LEVEL_UP_DURATION_MS);
-      group.visible=progress<1;
-      if(!group.visible)return;
+      if(progress>=1)return false;
       group.position.copy(position);group.position.y+=.09;
       age.value=progress;
       beam.rotation.y=Math.atan2(camera.position.x-position.x,camera.position.z-position.z);
       spiral.visible=!reducedMotion;
       edgeBeams.visible=!reducedMotion;
       for(const {mesh} of particles)mesh.visible=!reducedMotion;
+      return true;
     },
     destroy(){
       group.removeFromParent();
       for(const mesh of group.children as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>[]){
         mesh.geometry.dispose();mesh.material.dispose();
       }
+    }
+  };
+}
+
+export function createLevelUpAura(scene:THREE.Scene){
+  const active=new Set<ReturnType<typeof createAuraBurst>>();
+  let spare:ReturnType<typeof createAuraBurst>|undefined;
+  return {
+    play(){
+      const burst=spare??createAuraBurst();
+      spare=undefined;
+      burst.play();
+      scene.add(burst.group);
+      active.add(burst);
+    },
+    update(now:number,position:THREE.Vector3,camera:THREE.Camera,reducedMotion:boolean){
+      for(const burst of active){
+        if(burst.update(now,position,camera,reducedMotion))continue;
+        active.delete(burst);
+        burst.group.removeFromParent();
+        // Reuse only completed effects to keep all active timelines independent.
+        if(!spare)spare=burst;
+        else burst.destroy();
+      }
+    },
+    destroy(){
+      for(const burst of active)burst.destroy();
+      active.clear();
+      spare?.destroy();
+      spare=undefined;
     }
   };
 }

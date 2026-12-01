@@ -2,7 +2,7 @@ import { chooseCharacter } from './helpers/character-selection';
 import { test, expect } from '@playwright/test';
 import { openSettings, closeSettings } from './helpers/game-settings';
 
-test('wheel zoom preserves walking, follows resize and scales the minimap footprint', async ({ page }) => {
+test('wheel zoom preserves walking and keeps the player radar at a fixed radius', async ({ page }) => {
   test.setTimeout(120000);
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
   await page.route('**/src/terrain/TerrainWorld.ts*', async route => {
@@ -14,15 +14,15 @@ test('wheel zoom preserves walking, follows resize and scales the minimap footpr
   await expect(page.locator('#walk-speed')).toBeEnabled({timeout:45000});
   const state = () => page.evaluate(() => (window as any).zoomWorld.inspect());
   await expect.poll(async () => (await state()).renderedPlayers).toBeGreaterThan(0);
-  const footprint = () => page.locator('.minimap-camera').evaluate(element => (element as SVGGraphicsElement).getBBox().width);
+  const radar=page.locator('.minimap-radar');
   const original = await state(); expect(original.zoom).toBe(1);
-  await expect.poll(footprint).toBeGreaterThan(0); const originalWidth = await footprint();
+  await expect(radar).toBeVisible();
+  await expect(radar).toHaveAttribute('r','76.8');
+  await expect(page.locator('.minimap-camera')).toHaveCount(0);
   for (const zoom of [.5,2] as const) {
     await page.mouse.move(720,480); await page.mouse.wheel(0,zoom===2?-2000:2000);
     await expect.poll(async () => (await state()).zoom).toBe(zoom);
-    // Perspective gives a trapezoid; its far edge also expands as zoom widens.
-    if (zoom < 1) await expect.poll(footprint).toBeGreaterThan(originalWidth * 1.8);
-    else await expect.poll(footprint).toBeLessThan(originalWidth * .6);
+    await expect(radar).toHaveAttribute('r','76.8');
     expect((await state()).rotation).toEqual(original.rotation);
     expect((await state()).moving).toBe(false);
     await page.screenshot({ path: `test-results/terrain-zoom/view-${zoom * 100}.png` });
@@ -47,7 +47,7 @@ test('wheel zoom preserves walking, follows resize and scales the minimap footpr
   await closeSettings(page);
   await page.mouse.move(720,480); await page.mouse.wheel(0,600);
   await expect.poll(async()=>(await state()).zoom).toBe(1);
-  await expect.poll(footprint).toBeCloseTo(originalWidth, 3);
+  await expect(radar).toHaveAttribute('r','76.8');
   await page.screenshot({ path: 'test-results/terrain-zoom/settings-desktop.png' });
   await openSettings(page); await page.locator('#logout').click();
   await page.locator('#guest').click(); await chooseCharacter(page); await expect(page.locator('#walk-speed')).toBeEnabled({timeout:45000});
